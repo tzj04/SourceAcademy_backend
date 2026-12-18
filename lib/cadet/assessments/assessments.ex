@@ -31,6 +31,7 @@ defmodule Cadet.Assessments do
     VersionManager
   }
 
+  alias Cadet.AIComments
   alias Cadet.Autograder.GradingJob
   alias Cadet.Courses.{Group, AssessmentConfig}
   alias Cadet.Jobs.Log
@@ -3264,14 +3265,20 @@ defmodule Cadet.Assessments do
           CourseRegistration.t()
         ) ::
           {:ok, nil}
-          | {:error, {:forbidden | :bad_request | :internal_server_error, String.t()}}
+          | {:error,
+             {:forbidden
+              | :bad_request
+              | :not_found
+              | :method_not_allowed
+              | :internal_server_error, String.t()}}
   def update_grading_info(
         %{submission_id: submission_id, question_id: question_id},
         attrs,
         cr = %CourseRegistration{id: grader_id}
       )
       when is_ecto_id(submission_id) and is_ecto_id(question_id) do
-    attrs = Map.put(attrs, "grader_id", grader_id)
+    {ai_comments_params, grading_attrs} = Map.pop(attrs, "ai_comments")
+    grading_attrs = Map.put(grading_attrs, "grader_id", grader_id)
 
     answer_query =
       Answer
@@ -3285,7 +3292,7 @@ defmodule Cadet.Assessments do
 
     answer = Repo.one(answer_query)
 
-    is_own_submission = grader_id == answer.submission.student_id
+    is_own_submission = is_map(answer) and grader_id == answer.submission.student_id
 
     submission =
       Submission
@@ -3293,14 +3300,16 @@ defmodule Cadet.Assessments do
       |> preload([_, a], assessment: {a, :config})
       |> Repo.get(submission_id)
 
-    is_grading_auto_published = submission.assessment.config.is_grading_auto_published
+    is_grading_auto_published =
+      is_map(submission) and submission.assessment.config.is_grading_auto_published
 
     with {:answer_found?, true} <- {:answer_found?, is_map(answer)},
          {:status, true} <-
            {:status, answer.submission.status == :submitted or is_own_submission},
          {:valid, changeset = %Ecto.Changeset{valid?: true}} <-
-           {:valid, Answer.grading_changeset(answer, attrs)},
-         {:ok, _} <- Repo.update(changeset) do
+           {:valid, Answer.grading_changeset(answer, grading_attrs)},
+         {:ok, _} <-
+           save_grade_and_ai_comments(changeset, answer.id, ai_comments_params, cr.user_id) do
       update_xp_bonus(submission)
 
       if is_grading_auto_published and fully_graded?(submission_id) do
@@ -3318,6 +3327,15 @@ defmodule Cadet.Assessments do
       {:status, _} ->
         {:error, {:method_not_allowed, "Submission is not submitted yet."}}
 
+      {:error, :ai_comment_not_found} ->
+        {:error, {:not_found, "AI comment not found for this answer"}}
+
+      {:error, :invalid_ai_comments} ->
+        {:error, {:bad_request, "Invalid AI comments payload"}}
+
+      {:error, :invalid_edits} ->
+        {:error, {:bad_request, "Invalid AI comment edits payload"}}
+
       {:error, _} ->
         {:error, {:internal_server_error, "Please try again later."}}
     end
@@ -3329,6 +3347,22 @@ defmodule Cadet.Assessments do
         _
       ) do
     {:error, {:forbidden, "User is not permitted to grade."}}
+  end
+
+  defp save_grade_and_ai_comments(changeset, _answer_id, nil, _user_id) do
+    Repo.update(changeset)
+  end
+
+  defp save_grade_and_ai_comments(changeset, answer_id, ai_comments_params, user_id) do
+    Repo.transaction(fn ->
+      with {:ok, updated_answer} <- Repo.update(changeset),
+           {:ok, _ai_comment} <-
+             AIComments.save_chosen_comments_in_tx(answer_id, ai_comments_params, user_id) do
+        updated_answer
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
   end
 
   @spec force_regrade_submission(integer() | String.t(), CourseRegistration.t()) ::
@@ -3685,15 +3719,19 @@ defmodule Cadet.Assessments do
     details = extract_val(usage, "prompt_tokens_details", :prompt_tokens_details, %{})
     cached = extract_val(details, "cached_tokens", :cached_tokens, 0)
 
-    # Fetch assessment to get cost rates
+    # Fetch assessment (and course) to get cost rates
     case Repo.get(Assessment, assessment_id) do
       nil ->
         Logger.error("Assessment not found when updating LLM usage and cost: #{assessment_id}")
         {:error, :not_found}
 
       assessment ->
-        input_rate = get_valid_rate(assessment.llm_input_cost, "3.20")
-        output_rate = get_valid_rate(assessment.llm_output_cost, "12.80")
+        assessment = Repo.preload(assessment, :course)
+        course_input_cost = assessment.course && assessment.course.llm_input_cost
+        course_output_cost = assessment.course && assessment.course.llm_output_cost
+
+        input_rate = resolve_cost_rate(course_input_cost, assessment.llm_input_cost, "3.20")
+        output_rate = resolve_cost_rate(course_output_cost, assessment.llm_output_cost, "12.80")
 
         raw_cost = calculate_token_cost(prompt, completion, input_rate, output_rate)
         new_cost = Decimal.round(raw_cost, 6, :half_up)
@@ -3723,6 +3761,14 @@ defmodule Cadet.Assessments do
 
   defp extract_val(map, string_key, atom_key, default) do
     Map.get(map, string_key) || Map.get(map, atom_key) || default
+  end
+
+  defp resolve_cost_rate(course_rate, assessment_rate, default_rate) do
+    if course_rate && Decimal.compare(course_rate, 0) != :lt do
+      course_rate
+    else
+      get_valid_rate(assessment_rate, default_rate)
+    end
   end
 
   defp get_valid_rate(rate, default_rate) do

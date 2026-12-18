@@ -17,10 +17,11 @@ defmodule Cadet.AICommentsTest do
       AIComments.create_ai_comment(%{
         answer_id: answer.id,
         raw_prompt: "prompt",
-        answers_json: "[]"
+        answers_json: "[]",
+        response: "Original 0|||Original 1|||Original 2"
       })
 
-    {:ok, ai_comment: ai_comment, editor: editor}
+    {:ok, answer: answer, ai_comment: ai_comment, editor: editor}
   end
 
   test "creates distinct version numbers for concurrent edits", %{
@@ -50,5 +51,70 @@ defmodule Cadet.AICommentsTest do
 
     assert Enum.map(versions, & &1.version_number) == [1, 2]
     assert Enum.sort(Enum.map(versions, & &1.content)) == ["first edit", "second edit"]
+  end
+
+  test "save_chosen_comments skips duplicate versions and records reverts to original text", %{
+    answer: answer,
+    ai_comment: ai_comment,
+    editor: editor
+  } do
+    assert {:ok, saved} =
+             AIComments.save_chosen_comments(
+               answer.id,
+               %{"selectedIndices" => [2, 0, 0], "edits" => %{"0" => "Edited 0"}},
+               editor.id
+             )
+
+    assert saved.selected_indices == [0, 2]
+    assert saved.finalized_by_id == editor.id
+    assert length(AIComments.get_comment_versions(ai_comment.id)) == 1
+
+    # Saving identical edits again does not insert duplicate versions
+    assert {:ok, _} =
+             AIComments.save_chosen_comments(
+               answer.id,
+               %{"selectedIndices" => [0, 2], "edits" => %{"0" => "Edited 0"}},
+               editor.id
+             )
+
+    assert length(AIComments.get_comment_versions(ai_comment.id)) == 1
+
+    # Reverting index 0 back to original text (omitting it from edits) records a new version
+    assert {:ok, _} =
+             AIComments.save_chosen_comments(
+               answer.id,
+               %{"selectedIndices" => [0, 2], "edits" => %{}},
+               editor.id
+             )
+
+    latest = AIComments.get_latest_version(ai_comment.id, 0)
+    assert latest.version_number == 2
+    assert latest.content == "Original 0"
+  end
+
+  test "replace_ai_comment clears stale selected_indices and edit versions", %{
+    answer: answer,
+    ai_comment: ai_comment,
+    editor: editor
+  } do
+    assert {:ok, _} =
+             AIComments.save_chosen_comments(
+               answer.id,
+               %{"selected_indices" => [0], "edits" => %{"0" => "Edited 0"}},
+               editor.id
+             )
+
+    assert {:ok, replaced} =
+             AIComments.replace_ai_comment(ai_comment.id, %{
+               raw_prompt: "prompt2",
+               answers_json: "[]",
+               response: "New 0|||New 1"
+             })
+
+    assert replaced.response == "New 0|||New 1"
+    assert replaced.selected_indices == []
+    assert replaced.finalized_by_id == nil
+    assert replaced.finalized_at == nil
+    assert AIComments.get_comment_versions(ai_comment.id) == []
   end
 end

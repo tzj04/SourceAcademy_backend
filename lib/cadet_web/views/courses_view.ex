@@ -20,6 +20,8 @@ defmodule CadetWeb.CoursesView do
           hasLlmContent: :has_llm_content,
           llmModel: :llm_model,
           llmApiUrl: :llm_api_url,
+          llmInputCost: &decimal_to_float(&1.llm_input_cost),
+          llmOutputCost: &decimal_to_float(&1.llm_output_cost),
           llmCourseLevelPrompt: :llm_course_level_prompt,
           pixelbotRoutingPrompt: :pixelbot_routing_prompt,
           pixelbotAnswerPrompt: :pixelbot_answer_prompt,
@@ -32,4 +34,7 @@ defmodule CadetWeb.CoursesView do
         })
     }
   end
+
+  defp decimal_to_float(nil), do: nil
+  defp decimal_to_float(value = %Decimal{}), do: Decimal.to_float(value)
 end

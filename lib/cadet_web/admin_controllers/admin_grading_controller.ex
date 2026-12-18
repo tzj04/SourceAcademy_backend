@@ -510,6 +510,16 @@ defmodule CadetWeb.AdminGradingController do
                   adjustment(:integer, "Grade adjustment given")
                   xpAdjustment(:integer, "XP adjustment given")
                   comments(:string, "Comments given by grader")
+
+                  aiComments(
+                    Schema.new do
+                      properties do
+                        selectedIndices(Schema.array(:integer), "Selected AI comment indices")
+                        edits(:object, "Map of AI comment index to edited text")
+                      end
+                    end,
+                    "Optional AI comment selection and edits saved atomically with the grade"
+                  )
                 end
               end
             )

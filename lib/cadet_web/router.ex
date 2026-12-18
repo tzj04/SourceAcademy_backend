@@ -245,18 +245,12 @@ defmodule CadetWeb.Router do
       :autograde_answer
     )
 
-    post(
-      "/save-chosen-comments/:answer_id",
-      AICodeAnalysisController,
-      :save_chosen_comments
-    )
-
     # LLM Statistics & Feedback (per-assessment)
     get("/llm-stats", AdminLLMStatsController, :course_stats)
-    get("/llm-stats/:assessment_id", AdminLLMStatsController, :assessment_stats)
-    get("/llm-stats/:assessment_id/feedback", AdminLLMStatsController, :get_feedback)
-    post("/llm-stats/:assessment_id/feedback", AdminLLMStatsController, :submit_feedback)
-    get("/llm-stats/:assessment_id/:question_id", AdminLLMStatsController, :question_stats)
+    get("/llm-stats/:assessmentid", AdminLLMStatsController, :assessment_stats)
+    get("/llm-stats/:assessmentid/feedback", AdminLLMStatsController, :get_feedback)
+    post("/llm-stats/:assessmentid/feedback", AdminLLMStatsController, :submit_feedback)
+    get("/llm-stats/:assessmentid/:questionid", AdminLLMStatsController, :question_stats)
 
     get("/users", AdminUserController, :index)
     get("/users/teamformation", AdminUserController, :get_students)

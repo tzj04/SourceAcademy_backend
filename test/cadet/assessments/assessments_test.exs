@@ -203,6 +203,35 @@ defmodule Cadet.AssessmentsTest do
       assert Decimal.compare(updated.llm_total_cost, Decimal.new("0.000288")) == :eq
     end
 
+    test "update_llm_usage_and_cost prefers course-level cost rates when configured" do
+      course =
+        insert(:course, %{
+          llm_input_cost: Decimal.new("10.00"),
+          llm_output_cost: Decimal.new("20.00")
+        })
+
+      assessment =
+        insert(:assessment, %{
+          course: course,
+          llm_total_input_tokens: 0,
+          llm_total_output_tokens: 0,
+          llm_total_cached_tokens: 0,
+          llm_total_cost: Decimal.new("0.0")
+        })
+
+      usage = %{
+        "prompt_tokens" => 100_000,
+        "completion_tokens" => 50_000,
+        "prompt_tokens_details" => %{"cached_tokens" => 0}
+      }
+
+      assert {:ok, nil} = Assessments.update_llm_usage_and_cost(assessment.id, usage)
+
+      updated = Repo.get(Assessment, assessment.id)
+      # (100_000 * 10 + 50_000 * 20) / 1_000_000 = 2.000000
+      assert Decimal.compare(updated.llm_total_cost, Decimal.new("2.000000")) == :eq
+    end
+
     test "force update assessment with invalid params" do
       course = insert(:course)
       config = insert(:assessment_config, %{course: course})

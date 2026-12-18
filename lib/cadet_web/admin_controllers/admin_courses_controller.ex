@@ -120,6 +120,8 @@ defmodule CadetWeb.AdminCoursesController do
       enable_stories(:body, :boolean, "Enable stories")
       enable_llm_grading(:body, :boolean, "Enable LLM grading")
       llm_api_key(:body, :string, "OpenAI API key for this course")
+      llm_input_cost(:body, :number, "LLM input token cost per 1M tokens in SGD")
+      llm_output_cost(:body, :number, "LLM output token cost per 1M tokens in SGD")
       sublanguage(:body, Schema.ref(:AdminSublanguage), "sublanguage object")
       module_help_text(:body, :string, "Module help text")
     end

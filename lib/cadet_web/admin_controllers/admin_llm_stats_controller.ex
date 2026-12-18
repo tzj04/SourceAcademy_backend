@@ -9,7 +9,7 @@ defmodule CadetWeb.AdminLLMStatsController do
   alias Cadet.LLMStats
 
   @doc """
-  GET /admin/llm-stats/:assessment_id
+  GET /admin/llm-stats/:assessmentid
   Returns assessment-level LLM usage statistics with per-question breakdown.
   """
   def course_stats(conn, %{"course_id" => course_id}) do
@@ -23,7 +23,7 @@ defmodule CadetWeb.AdminLLMStatsController do
     end
   end
 
-  def assessment_stats(conn, %{"course_id" => course_id, "assessment_id" => assessment_id}) do
+  def assessment_stats(conn, %{"course_id" => course_id, "assessmentid" => assessment_id}) do
     with {:ok, course_id} <- parse_id(course_id),
          {:ok, assessment_id} <- parse_id(assessment_id) do
       stats = LLMStats.get_assessment_statistics(course_id, assessment_id)
@@ -34,13 +34,13 @@ defmodule CadetWeb.AdminLLMStatsController do
   end
 
   @doc """
-  GET /admin/llm-stats/:assessment_id/:question_id
+  GET /admin/llm-stats/:assessmentid/:questionid
   Returns question-level LLM usage statistics.
   """
   def question_stats(conn, %{
         "course_id" => course_id,
-        "assessment_id" => assessment_id,
-        "question_id" => question_id
+        "assessmentid" => assessment_id,
+        "questionid" => question_id
       }) do
     with {:ok, course_id} <- parse_id(course_id),
          {:ok, assessment_id} <- parse_id(assessment_id),
@@ -56,10 +56,10 @@ defmodule CadetWeb.AdminLLMStatsController do
   end
 
   @doc """
-  GET /admin/llm-stats/:assessment_id/feedback
+  GET /admin/llm-stats/:assessmentid/feedback
   Returns feedback for an assessment, optionally filtered by question_id query param.
   """
-  def get_feedback(conn, params = %{"course_id" => course_id, "assessment_id" => assessment_id}) do
+  def get_feedback(conn, params = %{"course_id" => course_id, "assessmentid" => assessment_id}) do
     with {:ok, course_id} <- parse_id(course_id),
          {:ok, assessment_id} <- parse_id(assessment_id),
          {:ok, question_id} <- parse_optional_id(Map.get(params, "question_id")) do
@@ -74,16 +74,17 @@ defmodule CadetWeb.AdminLLMStatsController do
   end
 
   @doc """
-  POST /admin/llm-stats/:assessment_id/feedback
+  POST /admin/llm-stats/:assessmentid/feedback
   Submits new feedback for the LLM feature on an assessment (optionally for a specific question).
   """
   def submit_feedback(
         conn,
-        params = %{"course_id" => course_id, "assessment_id" => assessment_id}
+        params = %{"course_id" => course_id, "assessmentid" => assessment_id}
       ) do
     with {:ok, course_id} <- parse_id(course_id),
          {:ok, assessment_id} <- parse_id(assessment_id),
-         {:ok, question_id} <- parse_optional_id(Map.get(params, "question_id")) do
+         {:ok, question_id} <- parse_optional_id(Map.get(params, "question_id")),
+         true <- LLMStats.valid_feedback_target?(course_id, assessment_id, question_id) do
       user = conn.assigns[:current_user]
 
       attrs = %{
@@ -109,6 +110,11 @@ defmodule CadetWeb.AdminLLMStatsController do
           |> json(%{error: "Failed to submit feedback"})
       end
     else
+      false ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{error: "Assessment or question not found in this course"})
+
       :error ->
         conn
         |> put_status(:bad_request)

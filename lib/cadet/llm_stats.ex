@@ -318,6 +318,27 @@ defmodule Cadet.LLMStats do
   # =====================
 
   @doc """
+  Checks that the assessment belongs to the course and, if a question ID is
+  given, that the question belongs to that assessment.
+  """
+  def valid_feedback_target?(course_id, assessment_id, nil) do
+    Repo.exists?(
+      from(a in Assessment,
+        where: a.id == ^assessment_id and a.course_id == ^course_id
+      )
+    )
+  end
+
+  def valid_feedback_target?(course_id, assessment_id, question_id) do
+    Repo.exists?(
+      from(q in Question,
+        join: a in assoc(q, :assessment),
+        where: q.id == ^question_id and a.id == ^assessment_id and a.course_id == ^course_id
+      )
+    )
+  end
+
+  @doc """
   Submits user feedback for the LLM feature.
   """
   def submit_feedback(attrs) do

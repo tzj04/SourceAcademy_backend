@@ -287,6 +287,42 @@ defmodule CadetWeb.AdminLLMStatsControllerTest do
 
       assert resp == %{"error" => "Failed to submit feedback"}
     end
+
+    @tag authenticate: :staff
+    test "returns 404 when assessment belongs to another course or question belongs to another assessment",
+         %{conn: conn} do
+      course_id = conn.assigns.course_id
+      course = Repo.get!(Course, course_id)
+      other_course = insert(:course)
+      other_assessment = insert(:assessment, course: other_course)
+
+      cross_course_resp =
+        conn
+        |> post(feedback_url(course_id, other_assessment.id), %{
+          "rating" => 4,
+          "body" => "Wrong course"
+        })
+        |> json_response(404)
+
+      assert cross_course_resp == %{"error" => "Assessment or question not found in this course"}
+
+      assessment_a = insert(:assessment, course: course)
+      assessment_b = insert(:assessment, course: course)
+      question_b = insert(:question, assessment: assessment_b, display_order: 1)
+
+      mismatched_question_resp =
+        conn
+        |> post(feedback_url(course_id, assessment_a.id), %{
+          "question_id" => question_b.id,
+          "rating" => 4,
+          "body" => "Wrong assessment"
+        })
+        |> json_response(404)
+
+      assert mismatched_question_resp == %{
+               "error" => "Assessment or question not found in this course"
+             }
+    end
   end
 
   defp seed_usage_logs(conn) do

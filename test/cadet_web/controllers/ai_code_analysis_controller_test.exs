@@ -2,7 +2,7 @@ import Mock
 
 defmodule CadetWeb.AICodeAnalysisControllerTest do
   use CadetWeb.ConnCase
-  alias Cadet.Repo
+  alias Cadet.{AIComments, Repo}
   alias Cadet.AIComments.AIComment
   alias CadetWeb.AICommentsHelpers
 
@@ -78,6 +78,105 @@ defmodule CadetWeb.AICodeAnalysisControllerTest do
       assert latest_comment.answer_id == answer.id
       assert latest_comment.raw_prompt != nil
       assert latest_comment.answers_json != nil
+      assert latest_comment.selected_indices == []
+    end
+
+    test "regenerating comments clears prior selected_indices and normalizes empty segments", %{
+      conn: conn,
+      admin_user: admin_user,
+      course_with_llm: course_with_llm,
+      answer: answer
+    } do
+      {:ok, existing} =
+        AIComments.create_ai_comment(%{
+          answer_id: answer.id,
+          raw_prompt: "old prompt",
+          answers_json: "[]",
+          response: "Old1|||Old2"
+        })
+
+      {:ok, _} =
+        AIComments.save_chosen_comments(
+          answer.id,
+          %{"selected_indices" => [0], "edits" => %{"0" => "Old edit"}},
+          admin_user.user_id
+        )
+
+      with_mock OpenAI,
+        chat_completion: fn _input, _overrides ->
+          {:ok, %{:choices => [%{"message" => %{"content" => "|||New1|||  |||New2|||"}}]}}
+        end do
+        response =
+          conn
+          |> sign_in(admin_user.user)
+          |> post(build_url_generate_ai_comments(course_with_llm.id, answer.id))
+          |> json_response(200)
+
+        assert response["comments"] == ["New1", "New2"]
+      end
+
+      reloaded = Repo.get!(AIComment, existing.id)
+      assert reloaded.response == "New1|||New2"
+      assert reloaded.selected_indices == []
+      assert AIComments.get_comment_versions(existing.id) == []
+    end
+
+    test "failed regeneration preserves existing response, selections, and edit versions", %{
+      conn: conn,
+      admin_user: admin_user,
+      course_with_llm: course_with_llm,
+      answer: answer
+    } do
+      {:ok, existing} =
+        AIComments.create_ai_comment(%{
+          answer_id: answer.id,
+          raw_prompt: "old prompt",
+          answers_json: "[]",
+          response: "Keep1|||Keep2"
+        })
+
+      {:ok, _} =
+        AIComments.save_chosen_comments(
+          answer.id,
+          %{"selected_indices" => [0], "edits" => %{"0" => "Keep edit"}},
+          admin_user.user_id
+        )
+
+      with_mock OpenAI,
+        chat_completion: fn _input, _overrides ->
+          {:error, :timeout}
+        end do
+        conn =
+          conn
+          |> sign_in(admin_user.user)
+          |> post(build_url_generate_ai_comments(course_with_llm.id, answer.id))
+
+        assert response(conn, 500) =~ "LLM request error"
+      end
+
+      reloaded = Repo.get!(AIComment, existing.id)
+      assert reloaded.response == "Keep1|||Keep2"
+      assert reloaded.selected_indices == [0]
+      assert reloaded.error =~ "timeout"
+      assert AIComments.get_latest_version(existing.id, 0).content == "Keep edit"
+
+      with_mock OpenAI,
+        chat_completion: fn _input, _overrides ->
+          {:ok, %{"unexpected" => "shape"}}
+        end do
+        conn =
+          conn
+          |> sign_in(admin_user.user)
+          |> post(build_url_generate_ai_comments(course_with_llm.id, answer.id))
+
+        assert response(conn, 502) =~ "Unexpected response format"
+      end
+
+      reloaded_after_bad_json = Repo.get!(AIComment, existing.id)
+      assert reloaded_after_bad_json.response == "Keep1|||Keep2"
+      assert reloaded_after_bad_json.selected_indices == [0]
+      assert reloaded_after_bad_json.error == "Unexpected JSON shape"
+      assert AIComments.get_latest_version(existing.id, 0).content == "Keep edit"
     end
 
     test "errors out when given an invalid answer id", %{

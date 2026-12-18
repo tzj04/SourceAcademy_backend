@@ -1,8 +1,9 @@
 defmodule CadetWeb.AdminGradingControllerTest do
   use CadetWeb.ConnCase
 
+  alias Cadet.{AIComments, Repo}
+  alias Cadet.AIComments.AIComment
   alias Cadet.Assessments.{Answer, Submission}
-  alias Cadet.Repo
   alias CadetWeb.AdminGradingController
   alias Ecto.Changeset
 
@@ -614,6 +615,96 @@ defmodule CadetWeb.AdminGradingControllerTest do
         })
 
       assert response(conn, 405) =~ "Submission is not submitted yet."
+    end
+
+    @tag authenticate: :staff
+    test "atomically saves grade and aiComments together", %{conn: conn} do
+      %{course: course, grader: grader, answer: answer, ai_comment: ai_comment} =
+        seed_answer_with_ai_comment(conn, "Suggestion A|||Suggestion B|||Suggestion C")
+
+      conn =
+        post(conn, build_url(course.id, answer.submission.id, answer.question.id), %{
+          "grading" => %{
+            "xpAdjustment" => -25,
+            "comments" => "Manual feedback",
+            "aiComments" => %{
+              "selectedIndices" => [0, 2],
+              "edits" => %{"2" => "Edited suggestion C"}
+            }
+          }
+        })
+
+      assert response(conn, 200) == "OK"
+
+      updated_answer = Repo.get(Answer, answer.id)
+      assert updated_answer.xp_adjustment == -25
+      assert updated_answer.comments == "Manual feedback"
+
+      updated_ai_comment = Repo.get(AIComment, ai_comment.id)
+      assert updated_ai_comment.selected_indices == [0, 2]
+      assert updated_ai_comment.finalized_by_id == grader.user_id
+
+      latest_version = AIComments.get_latest_version(ai_comment.id, 2)
+      assert latest_version.content == "Edited suggestion C"
+    end
+
+    @tag authenticate: :staff
+    test "rolls back grade update when aiComments payload is invalid", %{conn: conn} do
+      %{course: course, answer: answer, ai_comment: ai_comment} =
+        seed_answer_with_ai_comment(conn)
+
+      conn =
+        post_grading_update(conn, course, answer, %{
+          "xpAdjustment" => -25,
+          "comments" => "Should roll back",
+          "aiComments" => %{
+            "selectedIndices" => [0],
+            "edits" => %{"not_an_index" => "Bad edit"}
+          }
+        })
+
+      assert response(conn, 400) =~ "Invalid AI comment edits payload"
+      assert_answer_unchanged(answer)
+      assert Repo.get(AIComment, ai_comment.id).selected_indices == nil
+    end
+
+    @tag authenticate: :staff
+    test "rolls back grade update when answer has no ai_comment row", %{conn: conn} do
+      %{course: course, answers: [answer | _]} = seed_db(conn)
+
+      conn =
+        post_grading_update(conn, course, answer, %{
+          "xpAdjustment" => -25,
+          "comments" => "Should roll back",
+          "aiComments" => %{
+            "selectedIndices" => [0],
+            "edits" => %{}
+          }
+        })
+
+      assert response(conn, 404) =~ "AI comment not found"
+      assert_answer_unchanged(answer)
+    end
+
+    @tag authenticate: :staff
+    test "does not save aiComments when xpAdjustment is out of bounds", %{conn: conn} do
+      %{course: course, answer: answer, ai_comment: ai_comment} =
+        seed_answer_with_ai_comment(conn)
+
+      conn =
+        post_grading_update(conn, course, answer, %{
+          "xpAdjustment" => -9_999_999_999,
+          "aiComments" => %{
+            "selectedIndices" => [0],
+            "edits" => %{"0" => "Should not persist"}
+          }
+        })
+
+      assert response(conn, 400) ==
+               "xp_adjustment must make total be between 0 and question.max_xp"
+
+      assert Repo.get(AIComment, ai_comment.id).selected_indices == nil
+      assert AIComments.get_comment_versions(ai_comment.id) == []
     end
   end
 
@@ -1871,5 +1962,31 @@ defmodule CadetWeb.AdminGradingControllerTest do
       submissions: submissions,
       answers: answers
     }
+  end
+
+  defp seed_answer_with_ai_comment(conn, response \\ "Suggestion A|||Suggestion B") do
+    %{course: course, grader: grader, answers: [answer | _]} = seed_db(conn)
+
+    {:ok, ai_comment} =
+      AIComments.create_ai_comment(%{
+        answer_id: answer.id,
+        raw_prompt: "prompt",
+        answers_json: "[]",
+        response: response
+      })
+
+    %{course: course, grader: grader, answer: answer, ai_comment: ai_comment}
+  end
+
+  defp post_grading_update(conn, course, answer, grading_params) do
+    post(conn, build_url(course.id, answer.submission.id, answer.question.id), %{
+      "grading" => grading_params
+    })
+  end
+
+  defp assert_answer_unchanged(answer) do
+    reloaded = Repo.get(Answer, answer.id)
+    assert reloaded.xp_adjustment == answer.xp_adjustment
+    assert reloaded.comments == answer.comments
   end
 end
