@@ -1,13 +1,12 @@
 # Cadet
 
-[![Build Status](https://travis-ci.org/source-academy/backend.svg?branch=master)](https://travis-ci.org/source-academy/backend)
-[![Coverage Status](https://coveralls.io/repos/github/source-academy/backend/badge.svg?branch=master)](https://coveralls.io/github/source-academy/backend?branch=master)
-[![Inline docs](https://inch-ci.org/github/source-academy/backend.svg)](http://inch-ci.org/github/source-academy/backend)
-[![License](https://img.shields.io/github/license/source-academy/backend)](https://github.com/source-academy/backend/blob/master/LICENSE)
+[![Build Status](https://travis-ci.org/source-academy/backend.svg?branch=main)](https://travis-ci.org/source-academy/backend)
+[![Coverage Status](https://coveralls.io/repos/github/source-academy/backend/badge.svg?branch=main)](https://coveralls.io/github/source-academy/backend?branch=main)
+[![License](https://img.shields.io/github/license/source-academy/backend)](https://github.com/source-academy/backend/blob/main/LICENSE)
 
 Cadet is the web application powering Source Academy.
 
-- `master` is the main development branch, and may be broken, buggy, unstable, etc. It may not work with the frontend, if there are frontend changes that have not yet been merged.
+- `main` is the main development branch, and may be broken, buggy, unstable, etc. It may not work with the frontend, if there are frontend changes that have not yet been merged.
 - `stable` is the stable branch and should work with the stable branch of the frontend. Note that `stable` may not have stable history!
 
 ## Developer setup
@@ -139,6 +138,30 @@ mix help cadet.token
 We follow this style guide: <https://github.com/lexmag/elixir-style-guide> and <https://github.com/christopheradams/elixir_style_guide>
 
 Where there is a conflict between the two, the first one (lexmag) shall be the one followed.
+
+## Deploying
+
+A release is built by the `Build release` workflow (`.github/workflows/cd.yml`) on every push to `stable`, `main`, `deploy` or `deploy-stg`, and published as the GitHub release `latest-<branch>` (`cadet-0.0.1.tar.gz`). `deployment/terraform` describes the AWS infrastructure (EC2, RDS, Lambda, ...).
+
+The Node.js runtime that the Lambdas are meant to use is the version given on the [*Node.js version*](https://docs.sourceacademy.org/developer/node-version) page of the Source Academy documentation (the `source-academy/docs` repository). That page states the intended version only: changing it does not change `runtime` in [`deployment/terraform/lambda.tf`](deployment/terraform/lambda.tf) or the function that is deployed in AWS, which are checked and updated separately. `lambda.tf` still says `nodejs12.x`, which does not match: it is to be corrected once the runtime of the function that is deployed has been checked in AWS (source-academy/docs#52).
+
+On a server (an Ubuntu instance running systemd), [`deployment/init.sh`](deployment/init.sh) installs or upgrades the application. Run it as root. It downloads the `latest-deploy` release, stops the `cadet` service, replaces `/opt/cadet`, starts the service again and waits until the application answers.
+
+### Database migrations
+
+**`init.sh` ends by migrating the database:** it runs `bin/cadet rpc Cadet.Release.migrate` ([`lib/cadet/release.ex`](lib/cadet/release.ex)), which applies every pending migration in `priv/repo/migrations`. A deployment through `init.sh` therefore needs no extra step.
+
+If you deploy a release another way, run the migrations yourself once the new release is running:
+
+```bash
+/opt/cadet/bin/cadet rpc Cadet.Release.migrate
+```
+
+Things to know before deploying a release that adds a migration (a new file in `priv/repo/migrations`):
+
+- The new release starts **before** it is migrated, so for the few seconds in between, requests that need a new column can fail.
+- The deployment scripts neither roll a migration back nor back the database up. Take a database snapshot first if the migration is not purely additive (adding a nullable column is).
+- Look at the migration (and the pull request that adds it) before you deploy.
 
 ## Entity-Relationship Diagram
 

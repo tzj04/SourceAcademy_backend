@@ -4,7 +4,7 @@ defmodule Cadet.Assessments.Assessment do
   (mission, sidequest, path, and contest)
   """
   use Cadet, :model
-  use Waffle.Ecto.Schema
+  use Arc.Ecto.Schema
 
   alias Cadet.Repo
   alias Cadet.Assessments.{AssessmentAccess, Question, SubmissionStatus, Upload}
@@ -115,7 +115,11 @@ defmodule Cadet.Assessments.Assessment do
 
   defp validate_open_close_date(changeset) do
     validate_change(changeset, :open_at, fn :open_at, open_at ->
-      if Timex.before?(open_at, get_field(changeset, :close_at)) do
+      close_at = get_field(changeset, :close_at)
+
+      # `close_at` may be nil (e.g. missing on insert); leave that to
+      # `validate_required/2` rather than crashing in `DateTime.compare/2`.
+      if is_nil(close_at) or DateTime.compare(open_at, close_at) == :lt do
         []
       else
         [open_at: "Open date must be before close date"]

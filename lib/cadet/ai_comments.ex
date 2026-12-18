@@ -159,6 +159,25 @@ defmodule Cadet.AIComments do
     )
   end
 
+  @doc """
+  Gets a map of `comment_index => latest content` for the given indices.
+  """
+  def get_latest_versions(_ai_comment_id, []), do: %{}
+
+  def get_latest_versions(ai_comment_id, comment_indices) when is_list(comment_indices) do
+    query =
+      from(v in AICommentVersion,
+        where: v.ai_comment_id == ^ai_comment_id and v.comment_index in ^comment_indices,
+        distinct: v.comment_index,
+        order_by: [asc: v.comment_index, desc: v.version_number],
+        select: {v.comment_index, v.content}
+      )
+
+    query
+    |> Repo.all()
+    |> Map.new()
+  end
+
   defp update_selected_comment(ai_comment, selected_indices, finalized_by_id) do
     ai_comment
     |> AIComment.changeset(%{
@@ -172,14 +191,15 @@ defmodule Cadet.AIComments do
   defp persist_comment_edits_in_tx(ai_comment, selected_indices, parsed_edits, editor_id) do
     edits_map = Map.new(parsed_edits)
     original_comments = split_comments(ai_comment.response)
+    unedited_indices = Enum.reject(selected_indices, &Map.has_key?(edits_map, &1))
+    latest_by_index = get_latest_versions(ai_comment.id, unedited_indices)
 
     revert_entries =
-      selected_indices
-      |> Enum.reject(&Map.has_key?(edits_map, &1))
+      unedited_indices
       |> Enum.reduce([], fn index, acc ->
-        case {get_latest_version(ai_comment.id, index), Enum.at(original_comments, index)} do
-          {%{content: latest_content}, original}
-          when is_binary(original) and latest_content != original ->
+        case {Map.get(latest_by_index, index), Enum.at(original_comments, index)} do
+          {latest_content, original}
+          when is_binary(latest_content) and is_binary(original) and latest_content != original ->
             [{index, original} | acc]
 
           _ ->

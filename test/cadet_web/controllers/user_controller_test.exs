@@ -106,7 +106,6 @@ defmodule CadetWeb.UserControllerTest do
         "courseConfiguration" => %{
           "enableAchievements" => true,
           "enableGame" => true,
-          "enableSourcecast" => true,
           "enableStories" => false,
           "enableLlmGrading" => false,
           "hasLlmContent" => false,
@@ -329,7 +328,6 @@ defmodule CadetWeb.UserControllerTest do
         "courseConfiguration" => %{
           "enableAchievements" => true,
           "enableGame" => true,
-          "enableSourcecast" => true,
           "enableLlmGrading" => false,
           "courseShortName" => "CS1101S",
           "enableStories" => false,

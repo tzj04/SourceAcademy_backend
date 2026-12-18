@@ -24,6 +24,42 @@ defmodule Cadet.AICommentsTest do
     {:ok, answer: answer, ai_comment: ai_comment, editor: editor}
   end
 
+  describe "get_ai_comment/1" do
+    test "returns the comment", %{ai_comment: ai_comment} do
+      assert {:ok, %{id: id}} = AIComments.get_ai_comment(ai_comment.id)
+      assert id == ai_comment.id
+    end
+
+    test "returns :not_found for an unknown id" do
+      assert {:error, :not_found} = AIComments.get_ai_comment(0)
+    end
+  end
+
+  describe "get_latest_ai_comment/1" do
+    test "returns nil when the answer has no comment log" do
+      course = insert(:course)
+      assessment = insert(:assessment, course: course)
+      submission = insert(:submission, assessment: assessment)
+      question = insert(:programming_question, assessment: assessment)
+      other_answer = insert(:answer, submission: submission, question: question)
+
+      assert AIComments.get_latest_ai_comment(other_answer.id) == nil
+    end
+  end
+
+  describe "update_ai_comment/2" do
+    test "updates the log entry", %{ai_comment: ai_comment} do
+      assert {:ok, updated} =
+               AIComments.update_ai_comment(ai_comment.id, %{response: "A response"})
+
+      assert updated.response == "A response"
+    end
+
+    test "returns :not_found for an unknown id" do
+      assert {:error, :not_found} = AIComments.update_ai_comment(0, %{response: "A response"})
+    end
+  end
+
   test "creates distinct version numbers for concurrent edits", %{
     ai_comment: ai_comment,
     editor: editor
@@ -90,6 +126,8 @@ defmodule Cadet.AICommentsTest do
     latest = AIComments.get_latest_version(ai_comment.id, 0)
     assert latest.version_number == 2
     assert latest.content == "Original 0"
+    assert AIComments.get_latest_versions(ai_comment.id, [0, 2]) == %{0 => "Original 0"}
+    assert AIComments.get_latest_versions(ai_comment.id, []) == %{}
   end
 
   test "replace_ai_comment clears stale selected_indices and edit versions", %{

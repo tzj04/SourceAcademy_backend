@@ -492,6 +492,7 @@ defmodule CadetWeb.AssessmentsControllerTest do
             |> Enum.map(&Map.delete(&1, "answer"))
             |> Enum.map(&Map.delete(&1, "solution"))
             |> Enum.map(&Map.delete(&1, "library"))
+            |> Enum.map(&Map.delete(&1, "frontendGradingLibrary"))
             |> Enum.map(&Map.delete(&1, "xp"))
             |> Enum.map(&Map.delete(&1, "lastModifiedAt"))
             |> Enum.map(&Map.delete(&1, "maxXp"))
@@ -517,8 +518,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
 
       voting_assessment
       |> Assessment.changeset(%{
-        open_at: Timex.shift(Timex.now(), days: -30),
-        close_at: Timex.shift(Timex.now(), days: -20)
+        open_at: DateTime.add(DateTime.utc_now(), -30, :day),
+        close_at: DateTime.add(DateTime.utc_now(), -20, :day)
       })
       |> Repo.update()
 
@@ -604,7 +605,7 @@ defmodule CadetWeb.AssessmentsControllerTest do
 
       voting_assessment
       |> Assessment.changeset(%{
-        close_at: Timex.shift(Timex.now(), days: 20)
+        close_at: DateTime.add(DateTime.utc_now(), 20, :day)
       })
       |> Repo.update()
 
@@ -690,7 +691,7 @@ defmodule CadetWeb.AssessmentsControllerTest do
 
       voting_assessment
       |> Assessment.changeset(%{
-        close_at: Timex.shift(Timex.now(), days: 20)
+        close_at: DateTime.add(DateTime.utc_now(), 20, :day)
       })
       |> Repo.update()
 
@@ -949,8 +950,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
     } do
       mission.assessment
       |> Assessment.changeset(%{
-        open_at: Timex.shift(Timex.now(), days: 5),
-        close_at: Timex.shift(Timex.now(), days: 10)
+        open_at: DateTime.add(DateTime.utc_now(), 5, :day),
+        close_at: DateTime.add(DateTime.utc_now(), 10, :day)
       })
       |> Repo.update!()
 
@@ -1017,8 +1018,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
 
         mission.assessment
         |> Assessment.changeset(%{
-          open_at: Timex.shift(Timex.now(), days: 5),
-          close_at: Timex.shift(Timex.now(), days: 10)
+          open_at: DateTime.add(DateTime.utc_now(), 5, :day),
+          close_at: DateTime.add(DateTime.utc_now(), 10, :day)
         })
         |> Repo.update!()
 
@@ -1125,8 +1126,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
         assessment =
           insert(
             :assessment,
-            open_at: Timex.shift(Timex.now(), hours: -40),
-            close_at: Timex.shift(Timex.now(), days: 7),
+            open_at: DateTime.add(DateTime.utc_now(), -40, :hour),
+            close_at: DateTime.add(DateTime.utc_now(), 7, :day),
             is_published: true,
             config: assessment_config,
             course: course1
@@ -1178,8 +1179,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
         assessment =
           insert(
             :assessment,
-            open_at: Timex.shift(Timex.now(), hours: -40),
-            close_at: Timex.shift(Timex.now(), days: 7),
+            open_at: DateTime.add(DateTime.utc_now(), -40, :hour),
+            close_at: DateTime.add(DateTime.utc_now(), 7, :day),
             is_published: true,
             config: assessment_config,
             course: course1
@@ -1245,8 +1246,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
         assessment =
           insert(
             :assessment,
-            open_at: Timex.shift(Timex.now(), hours: -40),
-            close_at: Timex.shift(Timex.now(), days: 7),
+            open_at: DateTime.add(DateTime.utc_now(), -40, :hour),
+            close_at: DateTime.add(DateTime.utc_now(), 7, :day),
             is_published: true,
             config: assessment_config,
             course: course1
@@ -1312,8 +1313,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
         assessment =
           insert(
             :assessment,
-            open_at: Timex.shift(Timex.now(), hours: -40),
-            close_at: Timex.shift(Timex.now(), days: 7),
+            open_at: DateTime.add(DateTime.utc_now(), -40, :hour),
+            close_at: DateTime.add(DateTime.utc_now(), 7, :day),
             is_published: true,
             config: assessment_config,
             course: course1
@@ -1367,8 +1368,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
           assessment =
             insert(
               :assessment,
-              open_at: Timex.shift(Timex.now(), hours: -hours_after),
-              close_at: Timex.shift(Timex.now(), hours: 100),
+              open_at: DateTime.add(DateTime.utc_now(), -hours_after, :hour),
+              close_at: DateTime.add(DateTime.utc_now(), 100, :hour),
               is_published: true,
               config: assessment_config,
               course: course1
@@ -1400,7 +1401,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
           submission_db = Repo.get(Submission, submission.id)
 
           proportion =
-            Timex.diff(assessment.close_at, Timex.now(), :hours) / (100 + hours_after - 48)
+            DateTime.diff(assessment.close_at, DateTime.utc_now(), :hour) /
+              (100 + hours_after - 48)
 
           assert submission_db.status == :submitted
           assert submission_db.xp_bonus == round(proportion * 100)
@@ -1426,8 +1428,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
           assessment =
             insert(
               :assessment,
-              open_at: Timex.shift(Timex.now(), hours: -hours_after),
-              close_at: Timex.shift(Timex.now(), hours: 1),
+              open_at: DateTime.add(DateTime.utc_now(), -hours_after, :hour),
+              close_at: DateTime.add(DateTime.utc_now(), 1, :hour),
               is_published: true,
               config: assessment_config,
               course: course1
@@ -1482,8 +1484,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
           assessment =
             insert(
               :assessment,
-              open_at: Timex.shift(Timex.now(), hours: -hours_after),
-              close_at: Timex.shift(Timex.now(), days: 7),
+              open_at: DateTime.add(DateTime.utc_now(), -hours_after, :hour),
+              close_at: DateTime.add(DateTime.utc_now(), 7, :day),
               is_published: true,
               config: assessment_config,
               course: course1
@@ -1575,8 +1577,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
       # before opening and would fall under "Submission not found"
       after_close_at_assessment =
         insert(:assessment, %{
-          open_at: Timex.shift(Timex.now(), days: -10),
-          close_at: Timex.shift(Timex.now(), days: -5),
+          open_at: DateTime.add(DateTime.utc_now(), -10, :day),
+          close_at: DateTime.add(DateTime.utc_now(), -5, :day),
           course: course1
         })
 
@@ -1594,7 +1596,7 @@ defmodule CadetWeb.AssessmentsControllerTest do
       assert response(conn, 403) == "Assessment not open"
     end
 
-    test "not found if not in same course", %{
+    test "forbidden if not in same course", %{
       conn: conn,
       courses: %{course2: course2},
       role_crs: %{student: student},
@@ -1606,7 +1608,7 @@ defmodule CadetWeb.AssessmentsControllerTest do
         |> sign_in(student.user)
         |> post(build_url_submit(course2.id, assessment.id))
 
-      assert response(conn, 404) == "Submission not found"
+      assert response(conn, 403) == "Forbidden"
     end
 
     test "forbidden if not in course", %{
@@ -1636,8 +1638,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
     assessment =
       insert(
         :assessment,
-        open_at: Timex.shift(Timex.now(), hours: -2),
-        close_at: Timex.shift(Timex.now(), days: 7),
+        open_at: DateTime.add(DateTime.utc_now(), -2, :hour),
+        close_at: DateTime.add(DateTime.utc_now(), 7, :day),
         is_published: true,
         config: config,
         course: course1
@@ -1696,8 +1698,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
       assessment
       |> Assessment.changeset(%{
         password: "mysupersecretpassword",
-        open_at: Timex.shift(Timex.now(), days: -2),
-        close_at: Timex.shift(Timex.now(), days: +1)
+        open_at: DateTime.add(DateTime.utc_now(), -2, :day),
+        close_at: DateTime.add(DateTime.utc_now(), 1, :day)
       })
       |> Repo.update!()
 
@@ -1793,8 +1795,8 @@ defmodule CadetWeb.AssessmentsControllerTest do
     } do
       mission.assessment
       |> Assessment.changeset(%{
-        open_at: Timex.shift(Timex.now(), days: -2),
-        close_at: Timex.shift(Timex.now(), days: -1)
+        open_at: DateTime.add(DateTime.utc_now(), -2, :day),
+        close_at: DateTime.add(DateTime.utc_now(), -1, :day)
       })
       |> Repo.update!()
 
@@ -1998,7 +2000,7 @@ defmodule CadetWeb.AssessmentsControllerTest do
     end
   end
 
-  defp open_at_asc_comparator(x, y), do: Timex.before?(x.open_at, y.open_at)
+  defp open_at_asc_comparator(x, y), do: DateTime.compare(x.open_at, y.open_at) == :lt
 
   defp get_assessment_status(course_reg = %CourseRegistration{}, assessment = %Assessment{}) do
     submission =

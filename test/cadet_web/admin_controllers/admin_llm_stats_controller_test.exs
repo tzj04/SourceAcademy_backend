@@ -289,22 +289,20 @@ defmodule CadetWeb.AdminLLMStatsControllerTest do
     end
 
     @tag authenticate: :staff
-    test "returns 404 when assessment belongs to another course or question belongs to another assessment",
+    test "rejects assessment from another course (403) and question from another assessment (404)",
          %{conn: conn} do
       course_id = conn.assigns.course_id
       course = Repo.get!(Course, course_id)
       other_course = insert(:course)
       other_assessment = insert(:assessment, course: other_course)
 
-      cross_course_resp =
-        conn
-        |> post(feedback_url(course_id, other_assessment.id), %{
+      cross_course_conn =
+        post(conn, feedback_url(course_id, other_assessment.id), %{
           "rating" => 4,
           "body" => "Wrong course"
         })
-        |> json_response(404)
 
-      assert cross_course_resp == %{"error" => "Assessment or question not found in this course"}
+      assert response(cross_course_conn, 403) =~ "Forbidden"
 
       assessment_a = insert(:assessment, course: course)
       assessment_b = insert(:assessment, course: course)

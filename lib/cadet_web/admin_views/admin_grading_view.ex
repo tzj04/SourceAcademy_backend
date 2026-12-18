@@ -187,15 +187,7 @@ defmodule CadetWeb.AdminGradingView do
 
       comment ->
         selected_indices = comment.selected_indices || []
-
-        selected_edits =
-          selected_indices
-          |> Enum.reduce(%{}, fn index, acc ->
-            case AIComments.get_latest_version(comment.id, index) do
-              nil -> acc
-              version -> Map.put(acc, index, version.content)
-            end
-          end)
+        selected_edits = AIComments.get_latest_versions(comment.id, selected_indices)
 
         %{
           response: comment.response,
@@ -235,7 +227,7 @@ defmodule CadetWeb.AdminGradingView do
     end
   end
 
-  defp build_grading_question(answer, course, assessment) do
+  defp build_grading_question(answer, _course, _assessment) do
     %{question: answer.question |> Map.delete(:llm_prompt)}
     |> build_question_by_question_config(true)
     |> Map.put(:answer, answer.answer["code"] || answer.answer["choice_id"])
